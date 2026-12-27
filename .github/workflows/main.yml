@@ -47,8 +47,36 @@ jobs:
           gradle-version: "8.9"
           cache-disabled: true
 
+      # Maven Central sometimes answers "429 Too Many Requests" to GitHub's shared machines,
+      # so ask Google's copy of it first.
+      - name: Use a Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/mirror.gradle.kts" <<'EOF'
+          beforeSettings {
+              val mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+              pluginManagement.repositories {
+                  google()
+                  maven(mirror)
+                  gradlePluginPortal()
+              }
+              dependencyResolutionManagement.repositories {
+                  google()
+                  maven(mirror)
+              }
+          }
+          EOF
+
       - name: Test and build
-        run: gradle -p "$PROJECT_DIR" --no-daemon testDebugUnitTest assembleDebug
+        run: |
+          for attempt in 1 2 3; do
+            gradle -p "$PROJECT_DIR" --no-daemon testDebugUnitTest assembleDebug && exit 0
+            if [ "$attempt" -lt 3 ]; then
+              echo "Attempt $attempt failed, trying again shortly"
+              sleep $((attempt * 60))
+            fi
+          done
+          exit 1
 
       - name: Collect the APK
         run: cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" rosyday.apk
