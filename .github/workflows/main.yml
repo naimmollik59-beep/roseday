@@ -1,0 +1,70 @@
+Build apk · YML
+name: Build APK
+ 
+on:
+  push:
+    paths:
+      - "**.zip"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+ 
+permissions:
+  contents: write
+ 
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+ 
+      - name: Unzip the project
+        run: |
+          set -euo pipefail
+          zip_file="rosyday-android.zip"
+          if [ ! -f "$zip_file" ]; then
+            count=$(find . -maxdepth 1 -name '*.zip' | wc -l)
+            if [ "$count" -ne 1 ]; then
+              echo "::error::Put rosyday-android.zip in the root of the repository."
+              exit 1
+            fi
+            zip_file=$(find . -maxdepth 1 -name '*.zip')
+          fi
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$zip_file" -d "$RUNNER_TEMP/src"
+          settings=$(find "$RUNNER_TEMP/src" -name settings.gradle.kts | head -n 1)
+          if [ -z "$settings" ]; then
+            echo "::error::No Android project found inside the zip."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$settings")" >> "$GITHUB_ENV"
+ 
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+ 
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+          cache-disabled: true
+ 
+      - name: Test and build
+        run: gradle -p "$PROJECT_DIR" --no-daemon testDebugUnitTest assembleDebug
+ 
+      - name: Collect the APK
+        run: cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" rosyday.apk
+ 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rosyday-apk
+          path: rosyday.apk
+ 
+      - name: Publish a release you can download on your phone
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" rosyday.apk \
+            --target "$GITHUB_SHA" \
+            --title "Rosyday build ${{ github.run_number }}" \
+            --notes "Download rosyday.apk and open it on your Android phone."
+ 
